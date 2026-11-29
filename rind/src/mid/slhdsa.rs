@@ -7,8 +7,9 @@
 //! `wots.c`, and `merkle.c`, with the multi-lane tree hashing of its AVX2
 //! builds (`treehashx4` and `treehashx8`, generalised over the lane count).
 //!
-//! SHAKE runs four Keccak-f permutations at once, as rind's four-way
-//! Keccak-f does with AVX2 or two two-way SHA-3 calls on aarch64, and the
+//! SHAKE hashes four lanes at once, or eight on x86_64 with AVX-512, whose
+//! one-block hashes run XKCP's four-way Keccak-f with AVX2 and rind's
+//! eight-way one with AVX-512 (see `mid::sha3::shake256_xn`), and the
 //! SHA-2 sets run eight SHA-256 hashes at once, which AVX2 does without the
 //! SHA extensions.
 //!
@@ -881,7 +882,9 @@ fn treehash<P: Params>(
         loop {
             if h >= tree_height - lane_bits {
                 if h == tree_height {
-                    *root = current[lanes as usize - 1];
+                    // Only `n` bytes: the batched SHAKE hashes fill all 32,
+                    // and the root is declassified.
+                    root[..n].copy_from_slice(&current[lanes as usize - 1][..n]);
                     return;
                 }
                 prev_left_adj = left_adj;

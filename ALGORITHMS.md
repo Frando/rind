@@ -70,7 +70,7 @@ ChaCha20-Poly1305 on the no AVX2 column's aws-lc ⚡ (see
 | ML-KEM-512, ML-KEM-1024 | s2n-bignum ✓ + mlkem-native ✓ + Graviola ⚡ | mlkem-native ⚡ + s2n-bignum ✓ |  |  |  |
 | ML-KEM-768 | verified-garbage | mlkem-native ⚡ + s2n-bignum ✓ + verified-garbage |  |  |  |
 | ML-DSA-44, ML-DSA-65, ML-DSA-87 | s2n-bignum ✓ + mldsa-native ⚡ | mldsa-native ⚡ + s2n-bignum ✓ |  |  |  |
-| SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + XKCP ⚡ + rind |  |  |  |  |
+| SLH-DSA, over the SHA-2 and SHA-3 rows it builds on | SPHINCS+ + XKCP ⚡ + rind | SPHINCS+ |  |  |  |
 | RSA signatures, OAEP, blind signatures, key generation | s2n-bignum ✓ + aws-lc ⚡ + rind ⚡ + verified-garbage | s2n-bignum ✓ + aws-lc ⚡ |  |  |  |
 
 - RSA: x86_64 with ADX multiplies 1024- and 2048-bit moduli by
@@ -809,17 +809,20 @@ have some different options depending on CPU features:
   a time and the ninth alone. This is Graviola's, and not verified.
 - Its 8-wide Keccak-f also runs on its own for two to eight states on x86-64
   with AVX-512 F and VL: ML-DSA's matrix, secret, and mask expansion, eight
-  polynomials at a time, and ML-KEM-512's and ML-KEM-1024's noise sampling
-  and their matrix sampling four polynomials at a time. On Zen 5 eight
+  polynomials at a time, ML-KEM-512's and ML-KEM-1024's noise sampling
+  and their matrix sampling four polynomials at a time, and SLH-DSA's SHAKE
+  sets' one-block hashes five to eight lanes at a time. On Zen 5 eight
   states took 192 ns, against 291 ns for four on s2n-bignum's AVX2 routine
   and 172 ns for one on its scalar one, so four states run on it too, and
   one still runs alone. Running ML-KEM's four states on it took 2-5% off
   ML-KEM-512's key generation, encapsulation, and decapsulation on Emerald
   Rapids and Granite Rapids Xeons, and moved ML-KEM-1024's by less than
-  their noise. Its rotations are `vprolq`. `proofs/` takes it as a
-  hypothesis.
+  their noise. Its rotations are `vprolq`. `proofs/` proves it computes
+  Keccak-f on each state (`Rind/X86_64/Keccak8Avx512.lean`).
 - We have s2n-bignum's verified 4-wide Keccak-f using AVX2 on x86-64, and its
-  single-state Keccak-f otherwise.
+  single-state Keccak-f otherwise, except that SLH-DSA's one-block SHAKE
+  hashes of three or four lanes run a port of XKCP's four-way Keccak-f ⚡
+  (see [SLH-DSA](#slh-dsa)).
 - We have s2n-bignum's verified 2-wide Keccak-f using Neon+SHA3 on Apple
   targets.
 - We have s2n-bignum's verified single-state Keccak-f on aarch64, using the

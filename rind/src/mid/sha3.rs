@@ -771,8 +771,12 @@ mod tests {
                             [&i[..a], &i[a..b], &i[b..b + parts[2]]]
                         })
                         .collect();
-                    let mut outputs = [[0u8; OUT]; 8];
+                    let mut outputs = [[0xa5u8; OUT]; 8];
                     shake256_xn(&inputs, &mut outputs);
+                    assert!(
+                        outputs[lanes..].iter().all(|o| *o == [0xa5; OUT]),
+                        "{parts:?}, {lanes} lanes"
+                    );
                     for (input, output) in inputs.iter().zip(&outputs) {
                         let mut sponge = Shake256Sponge::new();
                         for part in input {

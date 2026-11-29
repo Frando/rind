@@ -347,6 +347,17 @@ mod tests {
         })
     }
 
+    /// `inputs` with lane 0's first and last parts in every lane, as PRF
+    /// passes the same `PK.seed` and `SK.seed` to each.
+    fn shared(mut inputs: [[&[u8]; 3]; 4]) -> [[&[u8]; 3]; 4] {
+        let [first, _, last] = inputs[0];
+        for lane in &mut inputs {
+            lane[0] = first;
+            lane[2] = last;
+        }
+        inputs
+    }
+
     /// SHAKE256's first 32 bytes of `input`, one state at a time.
     fn want(input: &[&[u8]; 3]) -> [u8; 32] {
         let mut block = [0u8; 136];
@@ -386,16 +397,17 @@ mod tests {
             [0, 0, 128],
             [64, 32, 32],
         ] {
-            let inputs = inputs(&bytes, parts);
-            let want = inputs.each_ref().map(want);
-            let mut got = [[0u8; 32]; 4];
-            // SAFETY: AVX2 was checked above.
-            unsafe { shake256(&inputs, &crate::mid::sha3::RC, &mut got) };
-            assert_eq!(got, want, "{parts:?}");
-            if vl {
-                // SAFETY: AVX-512 F and VL were checked above.
-                unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut got) };
-                assert_eq!(got, want, "{parts:?} VL");
+            for inputs in [inputs(&bytes, parts), shared(inputs(&bytes, parts))] {
+                let want = inputs.each_ref().map(want);
+                let mut got = [[0u8; 32]; 4];
+                // SAFETY: AVX2 was checked above.
+                unsafe { shake256(&inputs, &crate::mid::sha3::RC, &mut got) };
+                assert_eq!(got, want, "{parts:?}");
+                if vl {
+                    // SAFETY: AVX-512 F and VL were checked above.
+                    unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut got) };
+                    assert_eq!(got, want, "{parts:?} VL");
+                }
             }
         }
     }
@@ -413,9 +425,17 @@ mod tests {
             x = x.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(1);
             (x >> 56) as u8
         });
-        let inputs = inputs(&bytes, [16, 32, 16]);
+        // F's and H's own lanes, and PRF's shared seeds, which it broadcasts.
+        let inputs = [
+            inputs(&bytes, [16, 32, 16]),
+            shared(inputs(&bytes, [16, 32, 16])),
+        ];
         let mut out = [[0u8; 32]; 4];
-        // SAFETY: AVX-512 F and VL were checked above.
-        ct_sde::traced(|| unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut out) });
+        ct_sde::traced(|| {
+            for inputs in &inputs {
+                // SAFETY: AVX-512 F and VL were checked above.
+                unsafe { shake256_vl(inputs, &crate::mid::sha3::RC, &mut out) }
+            }
+        });
     }
 }

@@ -461,7 +461,8 @@ step() {
             # The local loop leaves out rind's dependents on a change to its
             # private low-level code (sh/select.sh), and runs only rind's
             # tests for the primitive families the diff touches
-            # (admin/test-scope); ci runs every test.
+            # (admin/test-scope), leaving out the dependents then too; ci
+            # runs every test.
             local select=() rind='' rest=() scoped=() filter='' i
             [[ "$action" == ci ]] || select=(--no-dependents-on-low)
             mapfile -t packages < <(sh/select.sh "$changed" "$all" "${select[@]}")
@@ -475,6 +476,16 @@ step() {
             done
             if [[ "$action" == check && -n "$rind" ]]; then
                 filter=$(python3 admin/test-scope args "$changed" "$merge_base") || return 1
+            fi
+            # A change the map scopes alters no public signature, so rind's
+            # dependents still compile against it, and rind's own tests, its
+            # differential ones among them, cover what it does: only the
+            # crates the diff changes outside rind, and their dependents, run.
+            # Not for a change to a file other than Rust source, such as a
+            # key under rind/src/high/ the fuzz targets include.
+            if [[ -n "$filter" ]] && ! grep '^rind/' "$changed" | grep -v '\.rs$' >/dev/null; then
+                grep -v '^rind/' "$changed" >"$logs/rs.outside" || true
+                mapfile -t rest < <(sh/select.sh "$logs/rs.outside")
             fi
             # Every member, without `--all`, which would also format the path
             # dependencies outside the workspace: thirdparty/'s vendored
@@ -500,9 +511,13 @@ step() {
             # A unit test admin/test-scope.toml names may have been renamed by
             # an edit that selects no `scope` module. Listed with the package
             # and target arguments of the run that tests rind, so the two
-            # share a build.
+            # share a build, and one Cargo run builds rind's library tests
+            # beside its integration tests rather than before them. A scoped
+            # run's arguments end with its `-E` filter, which the listing
+            # leaves out so it sees every unit test.
             if [[ -n "$filter" ]]; then
-                run python3 admin/test-scope units -p rind --lib
+                mapfile -t scoped <<<"$filter"
+                run python3 admin/test-scope units -p rind "${scoped[@]:0:${#scoped[@]}-2}"
             elif [[ -n "$rind" || ${#packages[@]} -eq 0 || " ${packages[*]} " == *" --workspace "* ]]; then
                 run python3 admin/test-scope units "${packages[@]}" --tests "${timings[@]}"
             fi
@@ -511,7 +526,6 @@ step() {
             if [[ -n "$filter" ]]; then
                 # The other crates in a run of their own, so the filter never
                 # drops their tests.
-                mapfile -t scoped <<<"$filter"
                 run cargo nextest run -p rind "${scoped[@]}" --locked --no-tests=warn --cargo-profile test-fast
                 if ((${#rest[@]} > 0)); then
                     run cargo nextest run "${rest[@]}" --tests --locked --no-tests=warn --cargo-profile test-fast

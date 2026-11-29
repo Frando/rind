@@ -3,22 +3,15 @@
 // Van Keer), under CC0-1.0.
 // SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT-0
 
-//! Keccak-f1600 on four interleaved states with AVX2.
+//! SLH-DSA's one-block SHAKE256 hashes, four at once with AVX2.
 //!
 //! A port of XKCP's `KeccakP1600times4_PermuteAll_24rounds`, the permutation
-//! the SPHINCS+ team's AVX2 build runs: each of the 25 vectors holds one lane
-//! of all four states, so the states stay in that layout between calls and
-//! nothing transposes them. s2n-bignum's `sha3_keccak4_f1600`, which ML-KEM
-//! and ML-DSA keep, transposes four separate states in and out on every
-//! call. With AVX2 alone this measured the same as s2n-bignum's; compiled
-//! again for AVX-512 VL, whose `vprolq` rotates in one instruction and whose
-//! 32 registers hold the state, it took 0.6x its time for SLH-DSA signing.
-//!
-//! [`sha3_keccak4x_hash_blocks`] is the same permutation behind a first
-//! block read straight from four buffers and its first 32 bytes written
-//! straight to four more, by a 4x4 transpose in registers, as the C builds its
-//! states. Storing the words of four states one at a time and loading them
-//! back as vectors waits on every store.
+//! the SPHINCS+ team's AVX2 build runs, each of the 25 vectors holding one
+//! lane of all four states, which it builds straight from the inputs' words
+//! and whose first 32 bytes it writes out by a 4x4 transpose in registers,
+//! as the C's SHAKE does. Compiled again
+//! for AVX-512 VL, whose `vprolq` rotates in one instruction and whose 32
+//! registers hold the state with few spills.
 //!
 //! It runs xors, and-nots, shifts, rotates, and byte shuffles, none of which
 //! take time that depends on their values. Its proof is planned in `ALGORITHMS.md`.
@@ -27,29 +20,20 @@ use core::arch::x86_64::*;
 
 use super::cpu::{HaveAvx2, HaveAvx512Vl};
 
-/// Keccak-f1600 on four states whose lane `i` of state `j` is `s[i][j]`.
-pub(crate) fn sha3_keccak4x_f1600(_: HaveAvx2, s: &mut [[u64; 4]; 25], rc: &[u64; 24]) {
-    match HaveAvx512Vl::check() {
-        // SAFETY: the token proves AVX-512 F and VL, with AVX2.
-        Some(_) => unsafe { permute_vl(s, rc) },
-        // SAFETY: the token proves AVX2.
-        None => unsafe { permute(s, rc) },
-    }
-}
-
-/// Four states that each absorb one block, `blocks[j]` (the padded rate of
-/// state `j`, the capacity zero), are permuted once, and the first 32 bytes of
-/// each are returned.
-pub(crate) fn sha3_keccak4x_hash_blocks(
+/// SHAKE256 of four one-block inputs, each `inputs[j]`'s parts in turn, its
+/// first 32 bytes to `out[j]`. Each part is a whole number of 64-bit words,
+/// the four inputs' parts agree in length, and they total under the rate.
+pub(crate) fn sha3_keccak4x_shake256<const P: usize>(
     _: HaveAvx2,
-    blocks: &[[u8; RATE]; 4],
+    inputs: &[[&[u8]; P]; 4],
     rc: &[u64; 24],
-) -> [[u8; 32]; 4] {
+    out: &mut [[u8; 32]; 4],
+) {
     match HaveAvx512Vl::check() {
         // SAFETY: the token proves AVX-512 F and VL, with AVX2.
-        Some(_) => unsafe { hash_blocks_vl(blocks, rc) },
+        Some(_) => unsafe { shake256_vl(inputs, rc, out) },
         // SAFETY: the token proves AVX2.
-        None => unsafe { hash_blocks(blocks, rc) },
+        None => unsafe { shake256(inputs, rc, out) },
     }
 }
 
@@ -91,54 +75,87 @@ macro_rules! rounds {
     }};
 }
 
-/// Defines `$permute`, Keccak-f1600 on the 25 vectors, and the round it runs,
+/// Defines `$hash`, the four-way hash, and the round it runs,
 /// for the target features `$features`, rotating with `$rol`. Each gets its
 /// own copy, compiled for its features, since a routine compiled for fewer
 /// cannot inline the AVX-512 VL rotation.
 macro_rules! keccak4x {
-    ($permute:ident, $hash:ident, $round:ident, $rol:ident, $features:literal) => {
-        /// Keccak-f1600 on four states whose lane `i` of state `j` is `s[i][j]`.
+    ($hash:ident, $round:ident, $rol:ident, $features:literal) => {
+        /// `sha3_keccak4x_shake256`, building the vectors from the inputs'
+        /// words as XKCP's four-way SHAKE builds its states: a part all four
+        /// share, as SLH-DSA's `PK.seed`, broadcast, four words of four lanes
+        /// by a 4x4 transpose, and the rest by 64-bit loads. The digests
+        /// leave by a transpose too.
         #[target_feature(enable = $features)]
-        fn $permute(s: &mut [[u64; 4]; 25], rc: &[u64; 24]) {
-            let mut a = [_mm256_setzero_si256(); 25];
-            for i in 0..25 {
-                // SAFETY: `s[i]` is 32 bytes; the load needs no alignment.
-                a[i] = unsafe { _mm256_loadu_si256(s[i].as_ptr().cast()) };
+        fn $hash<const P: usize>(inputs: &[[&[u8]; P]; 4], rc: &[u64; 24], out: &mut [[u8; 32]; 4]) {
+            // The rate's words, which the loop below indexes at run time:
+            // `a`, which the rounds index by constants only, then stays in
+            // registers.
+            let mut b = [_mm256_setzero_si256(); RATE_WORDS];
+            let mut w = 0;
+            // No closures or `copy_from_slice` here: they would not inline
+            // into this function's target features, or would call `memcpy`.
+            for p in 0..P {
+                let n = inputs[0][p].len() / 8;
+                let l = [
+                    &inputs[0][p].as_chunks::<8>().0[..n],
+                    &inputs[1][p].as_chunks::<8>().0[..n],
+                    &inputs[2][p].as_chunks::<8>().0[..n],
+                    &inputs[3][p].as_chunks::<8>().0[..n],
+                ];
+                let shared = core::ptr::eq(l[1], l[0])
+                    && core::ptr::eq(l[2], l[0])
+                    && core::ptr::eq(l[3], l[0]);
+                let mut k = 0;
+                if shared {
+                    while k < n {
+                        b[w + k] = _mm256_set1_epi64x(i64::from_le_bytes(l[0][k]));
+                        k += 1;
+                    }
+                }
+                while k + 4 <= n {
+                    // SAFETY: each lane has `n` words, and `k + 4 <= n`.
+                    let t = unsafe {
+                        transpose([
+                            _mm256_loadu_si256(l[0][k..].as_ptr().cast()),
+                            _mm256_loadu_si256(l[1][k..].as_ptr().cast()),
+                            _mm256_loadu_si256(l[2][k..].as_ptr().cast()),
+                            _mm256_loadu_si256(l[3][k..].as_ptr().cast()),
+                        ])
+                    };
+                    b[w + k] = t[0];
+                    b[w + k + 1] = t[1];
+                    b[w + k + 2] = t[2];
+                    b[w + k + 3] = t[3];
+                    k += 4;
+                }
+                while k < n {
+                    b[w + k] = _mm256_set_epi64x(
+                        i64::from_le_bytes(l[3][k]),
+                        i64::from_le_bytes(l[2][k]),
+                        i64::from_le_bytes(l[1][k]),
+                        i64::from_le_bytes(l[0][k]),
+                    );
+                    k += 1;
+                }
+                w += n;
             }
-            rounds!($round, a, rc);
-            for i in 0..25 {
-                // SAFETY: as the load, writing.
-                unsafe { _mm256_storeu_si256(s[i].as_mut_ptr().cast(), a[i]) };
-            }
-        }
-
-        /// Four states each absorbing one whole block, `blocks[j]`, the padded
-        /// rate of state `j` over a zero capacity, permuted once, and the first
-        /// 32 bytes of each squeezed. The vectors are made and unmade in
-        /// registers by a 4x4 transpose, as XKCP's four-way SHAKE does: words
-        /// stored one at a time and loaded back as a vector would wait on every
-        /// store.
-        #[target_feature(enable = $features)]
-        fn $hash(blocks: &[[u8; RATE]; 4], rc: &[u64; 24]) -> [[u8; 32]; 4] {
-            let mut a = [_mm256_setzero_si256(); 25];
-            for g in 0..4 {
-                // SAFETY: each block is 136 bytes and `32 * g + 32 <= 128`.
-                let v = core::array::from_fn::<_, 4, _>(|j| unsafe {
-                    _mm256_loadu_si256(blocks[j].as_ptr().add(32 * g).cast())
-                });
-                let t = transpose(v);
-                a[4 * g..4 * g + 4].copy_from_slice(&t);
-            }
-            let last = |j: usize| i64::from_le_bytes(*blocks[j][128..].first_chunk().unwrap());
-            a[16] = _mm256_set_epi64x(last(3), last(2), last(1), last(0));
+            // SHAKE's padding: its domain bits and first 1 after the input,
+            // and the last bit of the rate.
+            b[w] = _mm256_set1_epi64x(0x1F);
+            b[RATE_WORDS - 1] = _mm256_xor_si256(b[RATE_WORDS - 1], _mm256_set1_epi64x(i64::MIN));
+            let z = _mm256_setzero_si256();
+            #[rustfmt::skip]
+            let mut a = [
+                b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12],
+                b[13], b[14], b[15], b[16], z, z, z, z, z, z, z, z,
+            ];
             rounds!($round, a, rc);
             let t = transpose([a[0], a[1], a[2], a[3]]);
-            let mut out = [[0u8; 32]; 4];
             for j in 0..4 {
                 // SAFETY: `out[j]` is 32 bytes.
                 unsafe { _mm256_storeu_si256(out[j].as_mut_ptr().cast(), t[j]) };
             }
-            out
         }
 
 /// One round from `a` into `e`, lane `x + 5y` at index `x + 5y`, given
@@ -240,17 +257,11 @@ macro_rules! keccak4x {
     };
 }
 
-keccak4x!(permute, hash_blocks, round, rol, "avx2");
-keccak4x!(
-    permute_vl,
-    hash_blocks_vl,
-    round_vl,
-    rol_vl,
-    "avx2,avx512f,avx512vl"
-);
+keccak4x!(shake256, round, rol, "avx2");
+keccak4x!(shake256_vl, round_vl, rol_vl, "avx2,avx512f,avx512vl");
 
-/// SHAKE256's rate in bytes.
-const RATE: usize = 136;
+/// SHAKE256's rate in 64-bit words.
+const RATE_WORDS: usize = 17;
 
 /// The 4x4 transpose of 64-bit words: result `j` holds word `j` of each of
 /// `v`, in order.
@@ -325,117 +336,86 @@ fn rho56() -> __m256i {
 mod tests {
     use super::*;
 
-    // Each copy directly, since a CPU with AVX-512 VL runs only its own.
-    // The block entry against four separate one-block SHAKE256 absorbs, for
-    // each copy directly.
-    #[test]
-    fn hash_blocks_matches_one_state_at_a_time() {
-        if HaveAvx2::check().is_none() {
-            return;
-        }
-        let vl = HaveAvx512Vl::check().is_some();
-        for seed in 0..32u64 {
-            let blocks: [[u8; RATE]; 4] = core::array::from_fn(|j| {
-                core::array::from_fn(|i| {
-                    ((seed * 131 + (j * RATE + i) as u64).wrapping_mul(0x9e3779b97f4a7c15) >> 40)
-                        as u8
-                })
-            });
-            let want: [[u8; 32]; 4] = core::array::from_fn(|j| {
-                let mut state = [0u64; 25];
-                for (word, bytes) in state.iter_mut().zip(blocks[j].as_chunks::<8>().0) {
-                    *word = u64::from_le_bytes(*bytes);
-                }
-                super::super::sha3_keccak_f1600::sha3_keccak_f1600(
-                    &mut state,
-                    &crate::mid::sha3::RC,
-                );
-                core::array::from_fn(|i| state[i / 8].to_le_bytes()[i % 8])
-            });
-            // SAFETY: AVX2 was checked above.
-            let mut got = vec![("avx2", unsafe {
-                hash_blocks(&blocks, &crate::mid::sha3::RC)
-            })];
-            if vl {
-                // SAFETY: AVX-512 F and VL were checked above.
-                got.push(("avx512vl", unsafe {
-                    hash_blocks_vl(&blocks, &crate::mid::sha3::RC)
-                }));
-            }
-            for (name, got) in got {
-                assert_eq!(got, want, "{name} seed {seed}");
-            }
-        }
+    /// Four inputs of `parts` (byte lengths) from `bytes`, each lane its own.
+    fn inputs(bytes: &[u8], parts: [usize; 3]) -> [[&[u8]; 3]; 4] {
+        core::array::from_fn(|j| {
+            let mut at = j * 200;
+            parts.map(|len| {
+                at += len;
+                &bytes[at - len..at]
+            })
+        })
     }
 
+    /// SHAKE256's first 32 bytes of `input`, one state at a time.
+    fn want(input: &[&[u8]; 3]) -> [u8; 32] {
+        let mut block = [0u8; 136];
+        let mut at = 0;
+        for part in input {
+            block[at..at + part.len()].copy_from_slice(part);
+            at += part.len();
+        }
+        block[at] = 0x1F;
+        block[135] |= 0x80;
+        let mut state = [0u64; 25];
+        for (word, bytes) in state.iter_mut().zip(block.as_chunks::<8>().0) {
+            *word = u64::from_le_bytes(*bytes);
+        }
+        super::super::sha3_keccak_f1600::sha3_keccak_f1600(&mut state, &crate::mid::sha3::RC);
+        core::array::from_fn(|i| state[i / 8].to_le_bytes()[i % 8])
+    }
+
+    // Each copy against four one-state permutations, directly, since a CPU
+    // with AVX-512 VL runs only its own, at SLH-DSA's part sizes and the
+    // edges of a block.
     #[test]
     fn matches_one_state_at_a_time() {
         if HaveAvx2::check().is_none() {
             return;
         }
         let vl = HaveAvx512Vl::check().is_some();
-        for seed in 0..64u64 {
-            let separate: [[u64; 25]; 4] = core::array::from_fn(|j| {
-                core::array::from_fn(|i| {
-                    (seed * 100 + (j * 25 + i) as u64).wrapping_mul(0xbf58476d1ce4e5b9)
-                })
-            });
-            let mut want = separate;
-            for state in want.iter_mut() {
-                super::super::sha3_keccak_f1600::sha3_keccak_f1600(state, &crate::mid::sha3::RC);
-            }
-            let interleaved: [[u64; 4]; 25] =
-                core::array::from_fn(|i| core::array::from_fn(|j| separate[j][i]));
-            let mut avx2 = interleaved;
+        let bytes: [u8; 800] = core::array::from_fn(|i| {
+            (i as u64).wrapping_mul(0x9e3779b97f4a7c15) as u8 ^ (i >> 8) as u8
+        });
+        for parts in [
+            [16, 32, 16],
+            [24, 32, 48],
+            [32, 32, 64],
+            [0, 0, 0],
+            [8, 0, 0],
+            [0, 0, 128],
+            [64, 32, 32],
+        ] {
+            let inputs = inputs(&bytes, parts);
+            let want = inputs.each_ref().map(want);
+            let mut got = [[0u8; 32]; 4];
             // SAFETY: AVX2 was checked above.
-            unsafe { permute(&mut avx2, &crate::mid::sha3::RC) };
-            let mut got = vec![("avx2", avx2)];
+            unsafe { shake256(&inputs, &crate::mid::sha3::RC, &mut got) };
+            assert_eq!(got, want, "{parts:?}");
             if vl {
-                let mut with_vl = interleaved;
                 // SAFETY: AVX-512 F and VL were checked above.
-                unsafe { permute_vl(&mut with_vl, &crate::mid::sha3::RC) };
-                got.push(("avx512vl", with_vl));
-            }
-            for (name, got) in got {
-                for i in 0..25 {
-                    for j in 0..4 {
-                        assert_eq!(
-                            got[i][j], want[j][i],
-                            "{name} seed {seed} lane {i} state {j}"
-                        );
-                    }
-                }
+                unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut got) };
+                assert_eq!(got, want, "{parts:?} VL");
             }
         }
     }
 
-    // What valgrind hides: the AVX-512 VL copies run on secret-seeded states
-    // and blocks (`shake256_xn` hashes SK.seed), so `admin/ct-sde` compares
-    // their traces for two seeds. The AVX2 copies run under ctgrind.
+    // What valgrind hides: the AVX-512 VL copy runs on secret blocks
+    // (`shake256_xn` hashes SK.seed), so `admin/ct-sde` compares its traces
+    // for two seeds. The AVX2 copy runs under ctgrind.
     #[test]
     #[ignore = "admin/ct-sde runs it under Intel SDE"]
     fn ct_sde_keccak4x_vl() {
         use super::super::ct_sde;
         assert!(HaveAvx512Vl::check().is_some(), "AVX-512 VL");
         let mut x = ct_sde::seed();
-        let mut next = move || {
-            x = x.wrapping_add(0x9e3779b97f4a7c15);
-            let mut z = x;
-            z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
-            z ^ (z >> 31)
-        };
-        let mut s = [[0u64; 4]; 25];
-        for lane in s.iter_mut().flatten() {
-            *lane = next();
-        }
-        let mut blocks = [[0u8; RATE]; 4];
-        for byte in blocks.iter_mut().flatten() {
-            *byte = next() as u8;
-        }
+        let bytes: [u8; 800] = core::array::from_fn(|_| {
+            x = x.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(1);
+            (x >> 56) as u8
+        });
+        let inputs = inputs(&bytes, [16, 32, 16]);
+        let mut out = [[0u8; 32]; 4];
         // SAFETY: AVX-512 F and VL were checked above.
-        ct_sde::traced(|| unsafe { permute_vl(&mut s, &crate::mid::sha3::RC) });
-        // SAFETY: as above.
-        ct_sde::traced(|| unsafe { hash_blocks_vl(&blocks, &crate::mid::sha3::RC) });
+        ct_sde::traced(|| unsafe { shake256_vl(&inputs, &crate::mid::sha3::RC, &mut out) });
     }
 }

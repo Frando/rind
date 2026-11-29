@@ -208,8 +208,6 @@ pub(crate) mod sha3_keccak4_f1600_shim;
 #[cfg(feature = "slh-dsa")]
 pub(crate) mod sha3_keccak4x_avx2;
 pub(crate) mod sha3_keccak8_f1600;
-#[cfg(feature = "slh-dsa")]
-pub(crate) mod sha3_keccak8x_avx512;
 pub(crate) mod sha3_keccak_f1600;
 pub(crate) mod sha3_keccak_nof4_f1600;
 pub(crate) mod sha512;

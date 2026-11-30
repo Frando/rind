@@ -45,7 +45,7 @@ ChaCha20-Poly1305 on the no AVX2 column's aws-lc ⚡ (see
 | AES block, AES-CTR | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) |  |  | aws-lc |  |
 | AES-KW, AES-KWP | Graviola + rind |  |  | aws-lc + rind |  |
 | AES-CBC | Graviola + aws-lc ✓ (x86_64-unknown-linux-gnu only) + rind |  |  | aws-lc + rind |  |
-| ChaCha20 | verified-garbage ✓ + Graviola + HACL* ✓ | aws-lc ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ |  |  | HACL* ✓ |
+| ChaCha20 | verified-garbage ✓ + Graviola ✓ + HACL* ✓ | aws-lc ✓ (x86_64-unknown-linux-gnu only) + HACL* ✓ |  |  | HACL* ✓ |
 | ChaCha20 (header protection) | HACL* ✓ + rind |  |  |  |  |
 | ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ (+ aws-lc ⚡ on Zen 4 below 800 bytes sealing, 512 opening) | aws-lc ⚡ |  | HACL* ✓ + aws-lc ⚡ + Graviola ⚡ | HACL* ✓ + Graviola ⚡ |
 | MD5 | rind |  |  |  |  |
@@ -146,7 +146,7 @@ with portable Rust in place of the assembly armv7 runs regardless.
 | AES-GCM | s2n-bignum + Graviola + rind | aws-lc + rind |  | aws-lc + rind |
 | AES block, AES-CTR | Graviola + rind | aws-lc |  | aws-lc |
 | AES-KW, AES-KWP, AES-CBC | Graviola + rind | aws-lc + rind |  | aws-lc + rind |
-| ChaCha20 | verified-garbage ✓ + Graviola |  | aws-lc + HACL* ✓ | HACL* ✓ |
+| ChaCha20 | verified-garbage ✓ + Graviola ✓ |  | aws-lc + HACL* ✓ | HACL* ✓ |
 | ChaCha20 (header protection) | HACL* ✓ + rind |  |  |  |
 | ChaCha20-Poly1305, XChaCha20-Poly1305 | verified-garbage ✓ + HACL* ✓ | verified-garbage ✓ + aws-lc ⚡ + HACL* ✓ |  | HACL* ✓ + Graviola |
 | MD5 | rind |  |  |  |
@@ -247,7 +247,7 @@ tests use [Wycheproof]'s vectors.
 
 | Source | How rind uses it | License | What is verified |
 |---|---|---|---|
-| [Graviola] | copied: rind began as a copy of it, and rind-rustls of its rustls-graviola; its aarch64 ChaCha20 and its Poly1305 began as [cifra], CC0-1.0; the ESP-IDF Xtensa SHA-256 window and round constants follow its portable SHA-256 | Apache-2.0 OR ISC OR MIT-0 | nothing |
+| [Graviola] | copied: rind began as a copy of it, and rind-rustls of its rustls-graviola; its aarch64 ChaCha20 and its Poly1305 began as [cifra], CC0-1.0; the ESP-IDF Xtensa SHA-256 window and round constants follow its portable SHA-256 | Apache-2.0 OR ISC OR MIT-0 | rind's own Lean proofs cover its ChaCha20 kernels, x86_64's two-block AVX2 kernel and aarch64's four-block NEON code, through Aeneas over rind's models of the intrinsics they call, which `admin/prove` tests against the CPU, and aarch64's one-block code in general-purpose registers, from cifra: each computes RFC 8439's keystream for its blocks and XORs it into the buffer. Nothing else of it is verified. |
 | rind | its own code | Apache-2.0 OR ISC OR MIT-0 | [`proofs/`](proofs/README.md) proves its rolled SHA-384/512 block function for 32-bit microcontrollers and its ESP-IDF Xtensa SHA-256 against FIPS 180-4 in Lean, the latter through the Rust its `asm!` rotates and block load stand in for, whose instructions it trusts |
 | [Argon2's reference] | ported: its AVX-512F, AVX2, and SSSE3 BlaMka rounds, `blamka-round-opt.h`, to Rust intrinsics, for Argon2id on x86_64 CPUs with each | CC0-1.0 OR Apache-2.0, taken under CC0-1.0 | nothing |
 | [libsodium] | ported: its NEON Argon2 fill, `blamka-round-neon.h` and `argon2-fill-block-neon.c`, a port of the reference's SSSE3 rounds, to Rust intrinsics, for Argon2id on aarch64 | ISC; the fill's C CC0-1.0, as the reference's | nothing |
@@ -1211,11 +1211,15 @@ aws-lc-rs's time on an EPYC 9V74 and 0.96 on a Xeon Platinum 8573C in
 
 aarch64 CPUs with SVE2 run ChaCha20 from 128 bytes on [verified-garbage]'s
 SVE2 routine, and CPUs without it on VG's NEON routine from 192 to 256 bytes
-and from 448; everything else runs Graviola's NEON code, four blocks at a
-time and then one at a time in general-purpose registers.
+and from 448; everything else runs Graviola's NEON code four blocks at a
+time and then its one-block code from cifra in general-purpose registers;
+HACL*'s rounds in its place took 1.07 of its time at 32 bytes on a Neoverse
+N2.
 [`proofs/`](proofs/README.md) restates VG's theorems for these routines as
-axioms and proves rind's Rust around them, so VG's code earns the ✓;
-Graviola's NEON code has no proof. In an interleaved sweep of every length from 1 byte to 2112, and
+axioms and proves rind's Rust around them, and proves Graviola's code
+through Aeneas, the NEON code over models of the intrinsics it calls that
+`admin/neon-vectors.rs` tests against the CPU, so ChaCha20 earns the ✓ at
+every length. In an interleaved sweep of every length from 1 byte to 2112, and
 4 and 16 KiB, against the code it replaced, the switch took 0.52-0.94 of its
 time from 128 bytes on a Neoverse N2 with SVE2; with NEON, 0.72-0.99 from 192
 to 256 bytes and 0.75-0.95 from 448 there, and 0.70-0.97 and 0.55-0.90 on an

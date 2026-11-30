@@ -26,7 +26,7 @@ import Rind.Aarch64.AesGcmLong
 import Rind.Aarch64.GcmKey
 import Rind.Aarch64.ChaCha20Poly1305
 import Rind.Aarch64.VgChaCha20Poly1305
-import Rind.Aarch64.VgChaCha20
+import Rind.Aarch64.ChaCha20Neon
 import Rind.Aarch64.VgChaCha20Poly1305Ct
 open rind.aarch64
 
@@ -78,9 +78,11 @@ Its two axioms that VG's SVE2 routines are constant time under their contracts,
 in `Rind.Aarch64.VgChaCha20Poly1305Ct`, are used by no theorem about rind's
 wrappers.
 ChaCha20's `apply_keystream` rests on the axioms restating
-pyca/verified-garbage's theorems for its routines in `Rind.Aarch64.VgChaCha20`;
-at every length it also takes rind's NEON code's contract as the hypothesis
-`Neon`, which no axiom states.
+pyca/verified-garbage's theorems for its routines in `Rind.Aarch64.VgChaCha20`.
+`Rind.Aarch64.ChaCha20Neon` proves rind's NEON code's contract, `Neon`, over
+`Rind.Aarch64.Neon`'s models of the NEON intrinsics, which
+`admin/neon-vectors.rs` tests against the CPU, and the hand models of its three
+transmutes in `Rind.Aarch64.ChaCha20NeonModel`, which nothing runs.
 A change here is a change to the trust base.
 -/
 
@@ -1481,15 +1483,6 @@ A change here is a change to the trust base.
 /-- info: 'rind.aarch64.randomized_nonce_key_open' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms randomized_nonce_key_open
-
-/-- info: 'rind.aarch64.chacha20_apply_keystream_vg' depends on axioms: [propext,
- Classical.choice,
- Quot.sound,
- vg_chacha20_apply_neon_spec,
- vg_chacha20_apply_sve2_spec,
- vg_chacha20_init_spec] -/
-#guard_msgs in
-#print axioms chacha20_apply_keystream_vg
 
 /-- info: 'rind.aarch64.chacha20_apply_keystream' depends on axioms: [propext,
  Classical.choice,

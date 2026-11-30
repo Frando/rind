@@ -253,6 +253,26 @@ fn quic_protection() {
         public(opened);
         assert_eq!(opened, b"payload", "{label:?}");
 
+        // Multipath QUIC's per-path nonce; under `fips` the module seals
+        // only path 0, which the single-path calls above cover.
+        if !quic.fips() {
+            let mut packet = *b"payload";
+            let tag = send
+                .packet
+                .encrypt_in_place_for_path(3, 7, header, &mut packet)
+                .unwrap();
+            public(&packet);
+            public(tag.as_ref());
+
+            let mut sealed = [&packet[..], tag.as_ref()].concat();
+            let opened = recv
+                .packet
+                .decrypt_in_place_for_path(3, 7, header, &mut sealed)
+                .unwrap();
+            public(opened);
+            assert_eq!(opened, b"payload", "{label:?}");
+        }
+
         let sample = [0x11; 16];
         let (mut first, mut packet_number) = (0xc3, [1, 2, 3, 4]);
         send.header

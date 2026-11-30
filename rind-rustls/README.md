@@ -73,6 +73,13 @@ The `fips` feature runs part of the provider in [rind-fips](../rind-fips/README.
 
 What runs in the module with `fips`: SHA-2, HMAC, and HKDF, so TLS 1.3's key schedule; TLS 1.3 and QUIC AES-128-GCM and AES-256-GCM record protection, with QUIC's AES header protection (a QUIC key seals through the module's TLS 1.3 IV construction, which counts packet numbers from one the key never uses, so any starting packet number and a key update work, and a packet number at or below one already sealed under the key is refused); ECDH on P-256 and P-384; ML-KEM-768 and ML-KEM-1024; and random bytes. Each reports `fips() == true`. X25519, which no module approves, stays in rind with `fips()` false, and counts only as the classical half of `X25519MLKEM768`, as in rustls's aws-lc-rs provider.
 
+Since the module counts one rising sequence of packet numbers per QUIC key,
+and multipath QUIC numbers each path's packets from 0, such a key seals
+multipath packets only on path 0, whose nonce is the single-path one, and
+fails with `EncryptError` on any other path, as rustls's default
+`encrypt_in_place_for_path` does. It opens packets on every path. The
+ChaCha20-Poly1305 suite, which runs outside the module, seals on every path.
+
 HKDF-Expand with an empty `info` follows rustls's aws-lc-rs provider, whose `expand_slice(&[], ..)` succeeds (AWS-LC's FIPS build derives it too). The module refuses an empty `info`, so each TLS 1.3 key the module holds also keeps a copy in rind, wiped on drop, and derives an empty `info` there: such a key is not held only inside the module, and an empty-`info` derivation is not a module service. TLS 1.3's labels are never empty, so the handshake always derives in the module; only a direct `expand_slice(&[], ..)` takes the copy.
 
 With `fips`, `default_provider()` offers only the suites and groups that report `fips()`: the TLS 1.3 AES-GCM suites, and `X25519MLKEM768`, `secp256r1`, and `secp384r1`. It drops ChaCha20-Poly1305 and bare X25519, as rustls's aws-lc-rs provider does under its `fips`. `DEFAULT_CIPHER_SUITES` and `DEFAULT_KX_GROUPS` are those lists. `SECP256R1MLKEM768`, `MLKEM768`, and `MLKEM1024` run in the module too, and report `fips() == true`, but are not in the default list.

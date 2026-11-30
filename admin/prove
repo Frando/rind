@@ -745,7 +745,7 @@ hol_light_compile() {
 # campaign that loading it runs is one of those it adds by hand. The SHA
 # extensions' instructions run only where the CPU has them.
 cosim() {
-    local dir=$out/cosim root=$PWD sha=0 cases=1500
+    local dir=$out/cosim root=$PWD sha=0 zmm=0 expect=${COSIM_EXPECT_FEATURES:-} cases=1500
     local aarch32=thirdparty/s2n-bignum/aarch32/proofs
     hold cosim
     rm -rf "$dir"
@@ -755,12 +755,22 @@ cosim() {
     echo 'loadt "x86/proofs/rind_cosim.ml";;' >"$dir/cosim.ml"
     hol_light_inline "$dir" aarch32
     hol_light_inline "$dir" cosim
-    # Whether the SHA extensions' instructions run is part of the result.
+    # What this run checks is part of the result: whether the SHA extensions'
+    # instructions run, whether s2n-bignum's executor compares the whole
+    # ZMM and opmask registers, as it does with AVX-512F and AVX-512BW, or
+    # the YMM ones, and which features the caller demands of the executor.
     if grep -qw sha_ni /proc/cpuinfo; then
         sha=1
     fi
-    echo "$sha" >"$dir/sha"
-    result_key cosim "$dir/aarch32-inlined.ml" "$dir/cosim-inlined.ml" "$dir/generated" "$dir/sha"
+    # The executor picks its layout from its own probe, so a run keyed zmm=1
+    # demands, beside any the caller set, the features that make it compare
+    # the whole ZMM state.
+    if grep -qw avx512f /proc/cpuinfo && grep -qw avx512bw /proc/cpuinfo; then
+        zmm=1
+        expect=${expect:+$expect,}avx512f,avx512bw
+    fi
+    echo "sha=$sha zmm=$zmm expect=${COSIM_EXPECT_FEATURES:-}" >"$dir/cpu"
+    result_key cosim "$dir/aarch32-inlined.ml" "$dir/cosim-inlined.ml" "$dir/generated" "$dir/cpu"
     [[ -z $key_only ]] || return 0
     if [[ $(uname -m) != x86_64 ]] || ! grep -qw avx2 /proc/cpuinfo; then
         echo "admin/prove: cosim needs an x86_64 CPU with AVX2" >&2
@@ -775,6 +785,7 @@ cosim() {
         ./aarch32.native) | grep -v -e '^OK: ' -e '^Stepping to state' -e '^CPU time'
     hol_light_compile "$dir" cosim
     (cd "$dir" && TMPDIR="$root/$dir/tmp" S2N_BIGNUM_SEMATEST_CASES=1 RIND_COSIM_SHA=$sha \
+        COSIM_EXPECT_FEATURES=$expect \
         S2N_BIGNUM_X86_64_EXECUTOR="$root/thirdparty/s2n-bignum/tools/simulate-persistent x86" \
         ./cosim.native)
 }

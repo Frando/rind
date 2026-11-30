@@ -581,7 +581,9 @@ padding (`.align` and the `jmp` over it), which runs as no instructions. It
 lays out `ite` and `loop` as the AArch64 model does. For BoringSSL's AVX2
 AES-GCM code it adds `vpshufd` from memory and RIP-relative operands
 (`rip`) that read the start of a static, as the words the program names,
-leaking offset 0 as VG's table instructions do, and for its AVX-512 key
+leaking offset 0 as VG's table instructions do, among them a `vmovdqu` of
+one, and `prefetcht0`, which changes no state and leaks its address; and
+for its AVX-512 key
 setup `vpternlogd` and `vbroadcasti32x4` of a static, the EVEX forms
 `vpxord` of `ymm` registers, `vshufi64x2`, and `vmovdqu8` to memory, and a
 32-bit `dec`. `admin/prove lean` compares
@@ -691,6 +693,16 @@ comparison checks.
   layout, which `Avx512Powers` states), and changes no other memory and no
   general register but `rax` and `r8`; its trace is a function of its two
   pointers. Nothing restates it yet either.
+
+- `Rind/X86_64/AesGcmAvx2Asm.lean`: `enc_update_constant_time` and
+  `dec_update_constant_time`, that rind's copies of BoringSSL's AVX2 AES-GCM
+  update kernels, `RindIsa/X86_64/AesGcmAvx2.lean`'s `encUpdate` and
+  `decUpdate`, which `admin/aes-gcm-x86/generate` writes, take the same
+  branches and addresses for any two states that agree on the arguments
+  `rdi`, `rsi`, `rdx`, `rcx`, `r8`, and `r9` and the stack pointer, whatever
+  the key, counter block, GHASH accumulator, and data: `check` accepts each
+  program, which the kernel computes. That they compute GCM's update is not
+  yet proven.
 
 - `Rind/Aarch64/Sha256HwAsm.lean`: `sha256_block_data_order_hw_correct`,
   that `low::aarch64::sha256::sha256_block_data_order_hw`, aws-lc's routine

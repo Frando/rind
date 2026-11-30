@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0](https://github.com/kixel-ai/rind/compare/rind-v0.4.0...rind-v0.5.0) - 2026-11-30
+
+### Added
+
+- *(kem)* encapsulate ML-KEM from a caller-supplied message ([#1219](https://github.com/kixel-ai/rind/pull/1219))
+- *(aead)* rind::aead::Key is Clone, and rind-aead clones it instead of keeping key bytes ([#1227](https://github.com/kixel-ai/rind/pull/1227))
+- *(kem)* [**breaking**] X-Wing ([#861](https://github.com/kixel-ai/rind/pull/861))
+
+### Fixed
+
+- take upstream changes since the pins (2026-11-28 run) ([#1183](https://github.com/kixel-ai/rind/pull/1183))
+- *(deps)* curve25519-dalek 5.1.0 for RUSTSEC-2026-0620 ([#1223](https://github.com/kixel-ai/rind/pull/1223))
+
+### Other
+
+- rind's x86_64 AVX2 AES-GCM update kernels are structured copies proven constant-time ([#1275](https://github.com/kixel-ai/rind/pull/1275))
+- rind's s2n-bignum fork takes upstream's AES-GCM stack clearing and AVX-512 models ([#1265](https://github.com/kixel-ai/rind/pull/1265))
+- rind's x86_64 AVX2 ChaCha20-Poly1305 open is a structured copy proven constant-time ([#1273](https://github.com/kixel-ai/rind/pull/1273))
+- aarch64's ML-KEM-768 decapsulation key parsing is proven to be FIPS 203's input checks ([#1251](https://github.com/kixel-ai/rind/pull/1251))
+- aarch64's NEON ChaCha20 is proven ([#1247](https://github.com/kixel-ai/rind/pull/1247))
+- *(miri)* replay oracle-bound cases recorded natively ([#1249](https://github.com/kixel-ai/rind/pull/1249))
+- *(ed25519)* Zen 3 verifies on curve25519-dalek's AVX2 backend ([#1248](https://github.com/kixel-ai/rind/pull/1248))
+- ECDSA DER signature verification is proven on x86_64 and aarch64 ([#1245](https://github.com/kixel-ai/rind/pull/1245))
+- Ed25519 verification on aarch64 is proven again ([#1252](https://github.com/kixel-ai/rind/pull/1252))
+- *(armv7)* verify SHA-256 dispatch and scalar SHA-512 steps ([#1243](https://github.com/kixel-ai/rind/pull/1243))
+- *(mlkem)* speed up ML-KEM-768 keygen on AVX2 ([#1236](https://github.com/kixel-ai/rind/pull/1236))
+- BoringSSL's AVX-512 AES-GCM key setup is proven in Lean ([#1192](https://github.com/kixel-ai/rind/pull/1192))
+- Clippy forbids accidental panics in rind and non-ring adapters ([#1175](https://github.com/kixel-ai/rind/pull/1175))
+- aarch64's Ed25519 verification uses half-size scalars ([#824](https://github.com/kixel-ai/rind/pull/824))
+- The NIST curves in rind's OpenSSL provider ([#868](https://github.com/kixel-ai/rind/pull/868))
+- ristretto255's variable-base multiplication runs curve25519-dalek's AVX2 formulas ([#943](https://github.com/kixel-ai/rind/pull/943))
+- SLH-DSA's SHAKE sets on x86_64 match the SPHINCS+ AVX2 C ([#872](https://github.com/kixel-ai/rind/pull/872))
+- rind-digest, rind-aead, and rind-signature implement RustCrypto's traits ([#896](https://github.com/kixel-ai/rind/pull/896))
+- The Mac mini joins the benchmark report ([#1114](https://github.com/kixel-ai/rind/pull/1114))
+- Prebuilt rind-openssl libraries ([#874](https://github.com/kixel-ai/rind/pull/874))
+- rind's workarounds and fork changes are offered upstream ([#897](https://github.com/kixel-ai/rind/pull/897))
+- CI checks each crate on the Rust version it declares ([#819](https://github.com/kixel-ai/rind/pull/819))
+- Argon2id runs NEON on aarch64, and AVX-512F and SSSE3 on x86_64 ([#822](https://github.com/kixel-ai/rind/pull/822))
+- The portable backend's SHA-3 is proven ([#929](https://github.com/kixel-ai/rind/pull/929))
+- Mutation testing is gone ([#1208](https://github.com/kixel-ai/rind/pull/1208))
+
 ## [0.4.0](https://github.com/kixel-ai/rind/compare/rind-v0.3.2...rind-v0.4.0) - 2026-11-28
 
 ### Added

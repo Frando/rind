@@ -798,17 +798,33 @@ def Runs : Prop :=
   (∃ e, low.entry.Entry.new_secret = ok e) ∧ (∃ e, low.entry.Entry.new_public = ok e) ∧
     (∃ t, low.x86_64.cpu.HaveBmi2Adx.check = ok t) ∧ ∃ t, low.x86_64.cpu.HaveAvx2.check = ok t
 
+/-- The CPU does not run the AVX-IFMA re-encoding of pyca/verified-garbage's
+X25519 and Ed25519 verification, `low::x86_64::curve25519_avx_ifma`, which no
+proof covers yet (`quest/m4/verified/avx-ifma-curve25519.md`). The check reads
+no input. -/
+def NoAvxIfma : Prop :=
+  low.x86_64.curve25519_avx_ifma.Curve25519AvxIfma.check = ok none
+
 /-- The CPU check for pyca/verified-garbage's AVX-512 IFMA X25519 and Ed25519
 returned `o`: a token where X25519 and Ed25519 run VG's routines,
 `Rind.X86_64.VgCurve25519` restates, and `none` where they run s2n-bignum's
-and rind's glue. The check reads no input. -/
+and rind's glue, as X25519's public key always does then, and its agreement
+where `CurveIfmaLadder none` also holds. The check reads no input. -/
 def CurveIfma (o : Option low.x86_64.curve25519_ifma.Curve25519Ifma) : Prop :=
   low.x86_64.curve25519_ifma.Curve25519Ifma.check = ok o
 
-/-- X25519 and Ed25519 run s2n-bignum's routines and rind's glue: the CPU
-lacks AVX-512 IFMA. Ed25519's proofs on VG's routines are in
-`Rind.X86_64.Ed25519Ifma`. -/
-def NoCurveIfma : Prop := CurveIfma none
+/-- `CurveIfma o`, and where `o` is `none`, `NoAvxIfma`: X25519's
+variable-point ladder runs VG's routine or s2n-bignum's, not the AVX-IFMA
+tier, which its dispatch checks only where the AVX-512 IFMA check returns
+none. The base-point routines, which never take that tier, need only
+`CurveIfma o`. The checks read no input. -/
+def CurveIfmaLadder (o : Option low.x86_64.curve25519_ifma.Curve25519Ifma) : Prop :=
+  CurveIfma o ∧ (o = none → NoAvxIfma)
+
+/-- The CPU lacks AVX-512 IFMA, so Ed25519 signing runs s2n-bignum's routines
+and rind's glue, as verification does where `NoAvxIfma` holds too. Ed25519's
+proofs on VG's routines are in `Rind.X86_64.Ed25519Ifma`. -/
+def NoCurveIfma : Prop := low.x86_64.curve25519_ifma.Curve25519Ifma.check = ok none
 
 /-- RFC 7748's X25519, as the dispatch computes it where `CurveIfma o`:
 VG's spec, `vgX25519`, on the CPUs that run VG's routines, and HOL Light's
@@ -837,16 +853,19 @@ theorem new_public_spec (h : Runs) : low.entry.Entry.new_public ⦃ _ => True �
   simp [he]
 
 /-- The dispatch runs VG's routine or one of s2n-bignum's twins, whose
-contracts agree. -/
+contracts agree, and not the AVX-IFMA tier, which `CurveIfmaLadder none` rules
+out. -/
 @[step]
-theorem curve25519_x25519_mux_spec {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma} (h : Runs) (hi : CurveIfma o) (res scalar point : Std.Array U64 4#usize) :
+theorem curve25519_x25519_mux_spec {o : Option low.x86_64.curve25519_ifma.Curve25519Ifma} (h : Runs) (hi : CurveIfmaLadder o) (res scalar point : Std.Array U64 4#usize) :
     low.x86_64.adx_mux.curve25519_x25519 res scalar point ⦃ r =>
       wordsNat r.val = cpuX25519 o (wordsNat scalar.val) (wordsNat point.val) ⦄ := by
   obtain ⟨-, -, ⟨t, ht⟩, -⟩ := h
+  obtain ⟨hi, ha⟩ := hi
   unfold low.x86_64.adx_mux.curve25519_x25519
-  rw [hi, ht]
+  rw [hi]
   rcases o with _ | ifma
-  · simp only [cpuX25519]
+  · rw [ha rfl, ht]
+    simp only [cpuX25519]
     cases t <;> step*
   · step as ⟨r, hr⟩
     rw [← decodeLE_encodeLE_words r, hr]

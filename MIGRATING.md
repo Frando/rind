@@ -605,8 +605,8 @@ install ring's if nothing is installed first.
 | Crate | What ties it | On rind |
 |---|---|---|
 | quinn 0.11, quinn-proto 0.11, h3-quinn | `rustls` is an alias for `rustls-ring`; the Retry tag, reset key, and token key call ring or aws-lc-rs | **Patch**: the default `rustls-ring`, or noq on rind-rustls |
-| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM |
-| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**: `default-features = false`, `Endpoint::builder().crypto_provider(..)`. iroh-relay's `server` enables ring |
+| noq 1.4 | default `ring` | **rind-rustls**: `rustls` without `ring`, plus the caller's `HmacKey` and `HandshakeTokenKey` on rind's HMAC, HKDF, and AES-256-GCM. With `rind-rustls/fips`, whose module seals QUIC packets only on path 0, leave multipath off, as noq's `TransportConfig` defaults: no `max_concurrent_multipath_paths` above 0, and no `max_remote_nat_traversal_addresses`, which turns it on. noq unwraps the seal, so a FIPS build with multipath panics on its second path |
+| iroh 1.4 | default `tls-ring` picks the provider | **rind-rustls**, without `fips`: `default-features = false`, `Endpoint::builder().crypto_provider(..)`. iroh-relay's `server` enables ring. Unsupported with `rind-rustls/fips`: iroh always turns on noq's multipath, and its `max_concurrent_multipath_paths` ignores a value below 9, so a FIPS build panics once it opens a second path |
 | wtransport 0.7 | needs `ring` or `aws-lc-rs`, and quinn's defaults | **Patch**: the default `ring` |
 | s2n-quic 1 | s2n-quic-crypto always links aws-lc-rs | Unsupported |
 | quiche 0.30 | BoringSSL | Unsupported: C |

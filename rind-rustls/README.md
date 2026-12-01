@@ -43,6 +43,8 @@ between `.await`s. Elsewhere rind sets no DIT and the guard does nothing.
 ## What rind cannot back
 
 Nothing: it backs every item of rustls's `crypto::aws_lc_rs` provider.
+With `fips`, a QUIC packet key in the module seals multipath packets only on
+path 0, as [FIPS](#fips) says.
 
 ## Behaves differently
 
@@ -79,6 +81,9 @@ multipath packets only on path 0, whose nonce is the single-path one, and
 fails with `EncryptError` on any other path, as rustls's default
 `encrypt_in_place_for_path` does. It opens packets on every path. The
 ChaCha20-Poly1305 suite, which runs outside the module, seals on every path.
+noq unwraps that error, so a FIPS build on noq leaves multipath off, and one
+on iroh, which always turns it on, panics once it opens a second path
+([MIGRATING.md](https://github.com/kixel-ai/rind/blob/main/MIGRATING.md#quic-webrtc-and-peer-to-peer)).
 
 HKDF-Expand with an empty `info` follows rustls's aws-lc-rs provider, whose `expand_slice(&[], ..)` succeeds (AWS-LC's FIPS build derives it too). The module refuses an empty `info`, so each TLS 1.3 key the module holds also keeps a copy in rind, wiped on drop, and derives an empty `info` there: such a key is not held only inside the module, and an empty-`info` derivation is not a module service. TLS 1.3's labels are never empty, so the handshake always derives in the module; only a direct `expand_slice(&[], ..)` takes the copy.
 

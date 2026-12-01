@@ -281,7 +281,11 @@ impl Packet {
         };
         let [our_suite, _] = quic_suites(self.suite);
         let [ours, theirs] = quic_keys(self.suite, version, &self.dcid);
-        let (packet_number, header) = (self.packet_number, &self.header[..]);
+        // QUIC packet numbers stay below 2^62 (RFC 9000, section 17.1). The
+        // module keys a FIPS AES-GCM suite with the nonce of `1 << 63` already
+        // spent, so a larger number would report a seal no sender can make.
+        let packet_number = self.packet_number & ((1 << 62) - 1);
+        let header = &self.header[..];
 
         let seal = |key: &dyn PacketKey| {
             let mut sealed = self.plain.clone();

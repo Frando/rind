@@ -516,7 +516,14 @@ crate it stands in for, so a `use sha2::{Digest, Sha256}` becomes `use
 rind_digest::sha2::{Digest, Sha256}` and the rest of the code is unchanged;
 each crate's `tests/upstream.rs` builds its upstreams' examples that way. Each
 README lists what rind cannot back. `kem`'s traits wait on `rind-kem`, which
-encapsulates through `kem::Message`.
+encapsulates through `kem::Message`. A project on the previous trait majors (`digest` 0.10, `aead`
+0.5, `signature` 2) takes `rind-digest` 0.10, `rind-aead` 0.5, and
+`rind-signature` 2, ports of these on the
+[`rustcrypto-prev`](https://github.com/kixel-ai/rind/tree/rustcrypto-prev)
+branch with the module paths its older upstream crates have; the tables and
+examples below describe the current majors (`hmac::HmacReset`, `ml_dsa`, and
+RSA signing keys exist only in the current majors, and `rind-signature` 2's
+RSA only verifies), and each older crate's README lists what differs.
 
 | RustCrypto | rind adapter | rind's own |
 |---|---|---|

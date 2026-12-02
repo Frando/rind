@@ -102,7 +102,8 @@ hol-light` checks them alone, in nixpkgs' HOL Light.
 To develop one, `nix develop .#hol-light --command admin/prove session
 <arch> [<file>]` starts a HOL Light session, on Linux, in which a proof
 loads as `admin/prove hol-light` compiles it: s2n-bignum's `base.ml` for
-`x86_64` or `aarch64` loaded, on the same load path, in the directory
+`x86_64`, `aarch64`, or `armv7` (the AArch32 model's) loaded, on the same
+load path, in the directory
 holding the object code the proofs read. Given a file, such as
 `proofs/hol-light/x86_64/ct_compare_16.ml`, it loads it and exits, failing if
 any of it fails; otherwise it reads OCaml from stdin. Loading `base.ml`
@@ -351,6 +352,29 @@ those inputs, in any worktree, restores in under a second.
   are of the Linux build's object: Apple's text aligns the helpers to 32
   bytes but not the entry, so its calls can reach them at other offsets,
   and no proof covers it.
+- `armv7/chacha_armv4.ml`: `CHACHA20_CTR32_NOHW_SUBROUTINE_CORRECT`, rind's
+  proof that aws-lc's `ChaCha20_ctr32_nohw` in `low::arm::chacha_armv4`,
+  which armv7 runs without NEON and, with it, below 192 bytes, called in
+  place on a nonempty buffer as `chacha20_ctr32` calls it, leaves the
+  buffer the fork's RFC 8439 spec, `chacha20_encrypt`, under the key, the
+  32-bit block counter, which wraps as in the spec, and the nonce.
+  `CHACHA_DR` steps one double round and `CHACHA_ROUNDS` the ten; the
+  output lemmas, over the rounds' and the input's words as variables, add
+  and XOR a block into the buffer, or, for a last partial block, store the
+  keystream over the stack's copy of the input for the byte loop,
+  `CHACHA_BYTES`; and `CHACHA_LOOP` composes them block by block, the
+  buffer's bytes as `chacha_bnum`. The routine reaches its constants
+  through an ADR back to them, which only assembler-local labels name, so
+  `admin/prove` extracts the code from the 32 bytes before the routine
+  through `ChaCha20_ctr32_neon`'s end,
+  `ChaCha20_ctr32_nohw-32..ChaCha20_ctr32_neon`, and the proof reads the
+  constants from that code. The theorem covers the routine from entry to
+  return for a caller in A32 or T32, so every armv7 target. It assumes SP
+  and the key and counter-and-nonce pointers 4-byte aligned; the code, the
+  buffer, the key, the counter and nonce, and the 176-byte frame below SP
+  each below 2^32; the frame apart from the other four; and the buffer
+  apart from the code. The NEON routine remains to prove, and no Lean
+  theorem restates this one yet.
 
 The fork adds what these proofs need to s2n-bignum: specs from s2n-bignum
 pull requests not yet merged, rind's own RFC 8439 spec of ChaCha20,

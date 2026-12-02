@@ -608,14 +608,30 @@ def CurveIfma (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
 on every aarch64 CPU, which lacks the x86_64 AVX-512 IFMA routines. -/
 def NoCurveIfma : Prop := CurveIfma none
 
+/-- The check for x86_64's AVX-IFMA X25519 and Ed25519 verification returned
+`none`, as it does on every aarch64 CPU, so Ed25519 verification runs
+s2n-bignum's routines and rind's glue, as on x86_64 where `NoAvxIfma` holds. -/
+def NoAvxIfma : Prop := low.aarch64.curve25519_avx_ifma.Curve25519AvxIfma.check = ok none
+
+/-- `CurveIfma o` alone: x86_64's X25519 agreement also assumes `NoAvxIfma`
+where `o` is `none`, but every aarch64 CPU runs s2n-bignum's ladder whatever
+either check returns, so aarch64's agreement needs nothing about AVX-IFMA. -/
+def CurveIfmaLadder (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Prop :=
+  CurveIfma o
+
 /-- RFC 7748's X25519 as x86_64's dispatch computes it where `CurveIfma o`,
 which on aarch64 is s2n-bignum's, HOL Light's `rfcx25519`, for any `o`. -/
 def cpuX25519 (_ : Option low.aarch64.curve25519_ifma.Curve25519Ifma) : Nat → Nat → Nat := rfcx25519
 
+/-- X25519 of a scalar and the base point, 9: `cpuX25519 o` at 9, the spec
+s2n-bignum proves `curve25519_x25519base` against. -/
+def cpuX25519Base (o : Option low.aarch64.curve25519_ifma.Curve25519Ifma) (k : Nat) : Nat :=
+  cpuX25519 o k 9
+
 /-- `curve25519_x25519_spec`, as the shared X25519 proof states it. -/
 @[step]
 theorem curve25519_x25519_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve25519Ifma}
-    (_hi : CurveIfma o) (res scalar point : Std.Array U64 4#usize) :
+    (_hi : CurveIfmaLadder o) (res scalar point : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519.curve25519_x25519 res scalar point ⦃ r =>
       wordsNat r.val = cpuX25519 o (wordsNat scalar.val) (wordsNat point.val) ⦄ :=
   curve25519_x25519_spec res scalar point
@@ -625,7 +641,7 @@ theorem curve25519_x25519_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve
 theorem curve25519_x25519base_cpu_spec {o : Option low.aarch64.curve25519_ifma.Curve25519Ifma}
     (_hi : CurveIfma o) (res scalar : Std.Array U64 4#usize) :
     low.aarch64.curve25519_x25519base.curve25519_x25519base res scalar ⦃ r =>
-      wordsNat r.val = cpuX25519 o (wordsNat scalar.val) 9 ⦄ :=
+      wordsNat r.val = cpuX25519Base o (wordsNat scalar.val) ⦄ :=
   curve25519_x25519base_spec res scalar
 
 @[step]

@@ -167,8 +167,8 @@ module py '^(rind-python/|sh/python\.sh$|flake\.lock$)' \
 # pins. rind's own changes reach the provider through its tests.
 module openssl '^(rind-openssl/|sh/openssl\.sh$|flake\.(nix|lock)$)' \
     tools='nix' compiles
-# The fixture builds this checkout's rind-ring under the rind-patch shim.
-module patch '^(patch/|rind-ring/|(rind/)?Cargo\.toml$|sh/patch\.sh$)' \
+# The fixture builds this checkout's adapters under the rind-patch shims.
+module patch '^(patch/|rind-ring/|rind-aws-lc-rs/|(rind/)?Cargo\.toml$|sh/patch\.sh$)' \
     tools='cargo jq git' compiles fix
 # rind's low, mid, and high layers reference only the layers below them.
 module structure '^(rind/(src/|Cargo\.toml$)|admin/structure$)' \
@@ -203,7 +203,7 @@ module semver '^(rind[^/]*/(src/|Cargo\.toml$)|sh/semver\.sh$)' \
 # theirs in tests/upstream.rs (admin/adapter-api says why).
 module adapters '^(rind/(src/|Cargo\.toml$)|rind-(aws-lc-rs|ring|rustls|rcgen|jsonwebtoken|dimpl|str0m|openmls)/(src/|Cargo\.toml$|README\.md$)|Cargo\.lock$|flake\.(nix|lock)$|admin/adapter-api$)' \
     tools='cargo python3' compiles
-module license '^(rind/src/|LICENSE$|rind[^/]*/(cryptography/)?LICENSE$|admin/scan-license$)' \
+module license '^(rind/src/|LICENSE$|rind[^/]*/((cryptography/)?LICENSE|Cargo\.toml)$|admin/scan-license$)' \
     tools='cmp find grep' check fix
 # TESTING.md's table names every export, test, and vector file.
 module testing '^(TESTING\.md$|admin/testing$|rind/(src|tests)/|fuzz/)' \

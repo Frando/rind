@@ -263,13 +263,14 @@ struct Packet {
     suite: u8,
     version: bool,
     dcid: Vec<u8>,
-    /// The multipath QUIC path the packet travels on, sealed and opened
-    /// under its per-path nonce; `None` takes the single-path methods.
-    path_id: Option<u32>,
     packet_number: u64,
     header: Vec<u8>,
     plain: Vec<u8>,
     edit: Edit,
+    /// The multipath QUIC path the packet travels on, sealed and opened
+    /// under its per-path nonce; `None` takes the single-path methods. It
+    /// comes last, so inputs saved before it existed decode it as `None`.
+    path_id: Option<u32>,
 }
 
 impl Packet {
@@ -281,10 +282,7 @@ impl Packet {
         };
         let [our_suite, _] = quic_suites(self.suite);
         let [ours, theirs] = quic_keys(self.suite, version, &self.dcid);
-        // QUIC packet numbers stay below 2^62 (RFC 9000, section 17.1). The
-        // module keys a FIPS AES-GCM suite with the nonce of `1 << 63` already
-        // spent, so a larger number would report a seal no sender can make.
-        let packet_number = self.packet_number & ((1 << 62) - 1);
+        let packet_number = self.packet_number;
         let header = &self.header[..];
 
         let seal = |key: &dyn PacketKey| {
@@ -302,11 +300,15 @@ impl Packet {
         match seal(&*ours.local.packet) {
             Ok(ours) => assert_eq!(ours, sealed),
             // Under `fips`, the module seals multipath packets only on path 0.
+            // It also keys a FIPS AES-GCM suite with the nonce of packet
+            // number 2^63 already spent, so it may refuse numbers of 2^62 and
+            // up, which no QUIC sender uses (RFC 9000, section 17.1).
             Err(error) => {
                 assert_eq!(error, Error::EncryptError);
                 assert!(
-                    our_suite.quic.unwrap().fips() && self.path_id.is_some_and(|id| id != 0),
-                    "rind refused to seal on path {:?}",
+                    our_suite.quic.unwrap().fips()
+                        && (self.path_id.is_some_and(|id| id != 0) || packet_number >= 1 << 62),
+                    "rind refused to seal packet {packet_number} on path {:?}",
                     self.path_id
                 );
             }

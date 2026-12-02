@@ -42,9 +42,9 @@ between `.await`s. Elsewhere rind sets no DIT and the guard does nothing.
 
 ## What rind cannot back
 
-Nothing: it backs every item of rustls's `crypto::aws_lc_rs` provider.
-With `fips`, a QUIC packet key in the module seals multipath packets only on
-path 0, as [FIPS](#fips) says.
+Without `fips`, nothing: it backs every item of rustls's `crypto::aws_lc_rs`
+provider. With `fips`, a QUIC packet key in the module seals multipath packets
+only on path 0, as [FIPS](#fips) says.
 
 ## Behaves differently
 

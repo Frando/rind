@@ -269,7 +269,8 @@ struct Packet {
     edit: Edit,
     /// The multipath QUIC path the packet travels on, sealed and opened
     /// under its per-path nonce; `None` takes the single-path methods. It
-    /// comes last, so inputs saved before it existed decode it as `None`.
+    /// comes last, so saved inputs with no bytes left after `edit` decode it
+    /// as `None`.
     path_id: Option<u32>,
 }
 
@@ -299,7 +300,9 @@ impl Packet {
         let mut sealed = seal(&*theirs.local.packet).unwrap();
         match seal(&*ours.local.packet) {
             Ok(ours) => assert_eq!(ours, sealed),
-            // Under `fips`, the module seals multipath packets only on path 0.
+            // Reached only by a fuzz build with `rind-rustls/fips`; this crate
+            // builds without it. Under `fips`, the module seals multipath
+            // packets only on path 0.
             // It also keys a FIPS AES-GCM suite with the nonce of packet
             // number 2^63 already spent, so it may refuse numbers of 2^62 and
             // up, which no QUIC sender uses (RFC 9000, section 17.1).
